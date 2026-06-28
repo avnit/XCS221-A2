@@ -34,18 +34,23 @@ class ShortestPathProblem(SearchProblem):
         self.cityMap = cityMap
 
     def startState(self) -> State:
-        pass
         # ### START CODE HERE ###
+        return State(self.startLocation, memory=None)
         # ### END CODE HERE ###
 
     def isEnd(self, state: State) -> bool:
-        pass
         # ### START CODE HERE ###
+        return self.endTag in self.cityMap.tags[state.location]
+        # return self.endTag in self.cityMap.tags[state.location]
         # ### END CODE HERE ###
 
     def successorsAndCosts(self, state: State) -> List[Tuple[str, State, float]]:
-        pass
         # ### START CODE HERE ###
+        successors = []
+        for nextLocation, cost in self.cityMap.distances[state.location].items():
+            action = nextLocation
+            successors.append((action, State(nextLocation, memory=None), cost))
+        return successors
         # ### END CODE HERE ###
 
 
@@ -74,6 +79,10 @@ def getStanfordShortestPathProblem() -> ShortestPathProblem:
     startLocation, endTag = None, None
 
     # ### START CODE HERE ###
+    startLocation = locationFromTag("landmark=hoover_tower", cityMap)
+    endTag = makeTag("amenity", "food")
+    if startLocation is None:
+        raise ValueError("Could not find location for tag: landmark=hoover_tower")
     # ### END CODE HERE ###
     return ShortestPathProblem(startLocation, endTag, cityMap)
 
@@ -101,19 +110,32 @@ class WaypointsShortestPathProblem(SearchProblem):
         self.waypointTags = tuple(sorted(waypointTags))
 
     def startState(self) -> State:
-        pass
         # ### START CODE HERE ###
+        return State(self.startLocation, memory=frozenset())
         # ### END CODE HERE ###
 
     def isEnd(self, state: State) -> bool:
-        pass
         # ### START CODE HERE ###
+        location_tags = set(self.cityMap.tags[state.location])
+        visited = set(state.memory) # pyright: ignore[reportArgumentType]
+        required = set(self.waypointTags)
+        return (self.endTag in location_tags) and (visited == required)
         # ### END CODE HERE ###
 
     def successorsAndCosts(self, state: State) -> List[Tuple[str, State, float]]:
-        pass
-        # ### START CODE HERE ###
-        # ### END CODE HERE ###
+        successors = []
+        current_tags = set(self.cityMap.tags[state.location])
+        visited = set(state.memory)
+        # Add any new waypoints at this location
+        new_visited = visited | (set(self.waypointTags) & current_tags)
+        for nextLocation, cost in self.cityMap.distances[state.location].items():
+            action = nextLocation
+            next_tags = set(self.cityMap.tags[nextLocation])
+            next_visited = new_visited | (set(self.waypointTags) & next_tags)
+            successors.append(
+                (action, State(nextLocation, memory=frozenset(next_visited)), cost)
+            )
+        return successors
 
 
 ########################################################################################
@@ -130,12 +152,13 @@ def getStanfordWaypointsShortestPathProblem() -> WaypointsShortestPathProblem:
     """
     cityMap = createStanfordMap()
 
-    startTag = None
-    startLocation = None
-    waypointTags = None
-    endTag = None
-
     # ### START CODE HERE ###
+    startTag = "landmark=hoover_tower"
+    startLocation = locationFromTag(startTag, cityMap)
+    #if startLocation is None:
+    #    raise ValueError(f"Could not find location for tag: {startTag}")
+    waypointTags = [makeTag("landmark", "gates_building"), makeTag("landmark", "memorial_church")]
+    endTag = makeTag("amenity", "food")
     # ### END CODE HERE ###
     return WaypointsShortestPathProblem(startLocation, waypointTags, endTag, cityMap)
 
@@ -156,18 +179,24 @@ def getStanfordWaypointsShortestPathProblem() -> WaypointsShortestPathProblem:
 def aStarReduction(problem: SearchProblem, heuristic: Heuristic) -> SearchProblem:
     class NewSearchProblem(SearchProblem):
         def startState(self) -> State:
-            pass
             # ### START CODE HERE ###
+            return problem.startState()
             # ### END CODE HERE ###
 
         def isEnd(self, state: State) -> bool:
-            pass
             # ### START CODE HERE ###
+            return problem.isEnd(state)
             # ### END CODE HERE ###
 
         def successorsAndCosts(self, state: State) -> List[Tuple[str, State, float]]:
-            pass
             # ### START CODE HERE ###
+            result = []
+            for action, nextState, cost in problem.successorsAndCosts(state):
+                h_curr = heuristic.evaluate(state)
+                h_next = heuristic.evaluate(nextState)
+                new_cost = cost + h_next - h_curr
+                result.append((action, nextState, new_cost))
+            return result
             # ### END CODE HERE ###
 
     return NewSearchProblem()
@@ -188,11 +217,21 @@ class StraightLineHeuristic(Heuristic):
 
         # Precompute
         # ### START CODE HERE ###
+        self.endLocations = [
+            loc for loc, tags in cityMap.tags.items() if endTag in tags
+        ]
         # ### END CODE HERE ###
 
     def evaluate(self, state: State) -> float:
-        pass
         # ### START CODE HERE ###
+        if not self.endLocations:
+            return 0.0
+        curr_geo = self.cityMap.geoLocations[state.location]
+        min_dist = min(
+            computeDistance(curr_geo, self.cityMap.geoLocations[end_loc])
+            for end_loc in self.endLocations
+        )
+        return min_dist
         # ### END CODE HERE ###
 
 
@@ -216,8 +255,9 @@ class NoWaypointsHeuristic(Heuristic):
                 """
                 Return special "END" state
                 """
-                pass
                 # ### START CODE HERE ###
+                return State("END", memory=None)
+              
                 # ### END CODE HERE ###
 
             def isEnd(self, state: State) -> bool:
@@ -226,8 +266,8 @@ class NoWaypointsHeuristic(Heuristic):
                 Because there is *not* a valid end state (`isEnd` always returns False), 
                 UCS will exhaustively compute costs to *all* other states.
                 """
-                pass
                 # ### START CODE HERE ###
+                return False
                 # ### END CODE HERE ###
 
             def successorsAndCosts(
@@ -237,14 +277,26 @@ class NoWaypointsHeuristic(Heuristic):
                 # return all the locations with the desired endTag and cost 0 
                 # (i.e, we connect the special location "END" with cost 0 to all locations with endTag)
                 # Else, return all the successors of current location and their corresponding distances according to the cityMap
-                pass
-                # ### START CODE HERE ###
+               # ### START CODE HERE ###
+                if state.location == "END":
+                    return [
+                        (loc, State(loc, memory=None), 0.0)
+                        for loc, tags in cityMap.tags.items()
+                        if endTag in tags
+                    ]
+                else:
+                    return [
+                        (nextLoc, State(nextLoc, memory=None), cost)
+                        for nextLoc, cost in cityMap.distances[state.location].items()
+                    ]
                 # ### END CODE HERE ###
 
         # Call UCS.solve on our `ReverseShortestPathProblem` instance. Because there is
         # *not* a valid end state (`isEnd` always returns False), will exhaustively
         # compute costs to *all* other states.
         # ### START CODE HERE ###
+        ucs = UniformCostSearch(verbose=0)
+        ucs.solve(ReverseShortestPathProblem())
         # ### END CODE HERE ###
 
         # Now that we've exhaustively computed costs from any valid "end" location
@@ -252,9 +304,11 @@ class NoWaypointsHeuristic(Heuristic):
         # the minimum cost path to each state in our state space.
         #   > Note that we're making a critical assumption here: costs are symmetric!
         # ### START CODE HERE ###
+        self.costs = {state: cost for state, cost in ucs.pastCosts.items()}
         # ### END CODE HERE ###
 
     def evaluate(self, state: State) -> float:
-        pass
         # ### START CODE HERE ###
+        # location = state.location if hasattr(state, "location") else state
+        return self.costs.get(state.location, float("inf"))
         # ### END CODE HERE ###
